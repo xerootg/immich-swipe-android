@@ -233,7 +233,10 @@ fun SwipeScreen(
                             muteButtonPosition = uiState.muteButtonPosition,
                             shareButtonPosition = uiState.shareButtonPosition,
                             rotateButtonPosition = uiState.rotateButtonPosition,
-                            companionCount = uiState.companions[asset.id]?.size ?: 0,
+                            groupLabel = uiState.companions[asset.id]?.let { companions ->
+                                if (companions.size == 1 && com.minos2020.immichswipe.domain.RawJpegPairing.isRaw(companions[0])) "RAW+JPG"
+                                else "+${companions.size}"
+                            },
                             isMuted = uiState.isMuted,
                             cardDisplayMode = uiState.cardDisplayMode,
                             showShareButton = uiState.showShareButton,
@@ -865,7 +868,7 @@ fun SwipeCard(
     muteButtonPosition: IconPosition,
     shareButtonPosition: IconPosition,
     rotateButtonPosition: IconPosition,
-    companionCount: Int = 0,
+    groupLabel: String? = null,
     isMuted: Boolean,
     cardDisplayMode: CardDisplayMode,
     showShareButton: Boolean,
@@ -1186,7 +1189,7 @@ fun SwipeCard(
                 // Panneau Métadonnées Interactif (Intégré dans la carte)
                 if (!isNext) {
                     // Badge discret : la carte regroupe plusieurs fichiers (paire RAW+JPEG ou pile Immich)
-                    if (companionCount > 0) {
+                    if (groupLabel != null) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -1196,7 +1199,7 @@ fun SwipeCard(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = if (companionCount == 1) "RAW+JPG" else "+$companionCount",
+                                text = groupLabel,
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
