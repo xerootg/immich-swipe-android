@@ -1,5 +1,6 @@
 package com.minos2020.immichswipe.data.api
 
+import com.minos2020.immichswipe.core.AuthType
 import com.minos2020.immichswipe.core.ConnectionLevel
 import com.minos2020.immichswipe.core.DiagStatus
 import com.minos2020.immichswipe.core.SessionConfig
@@ -21,10 +22,17 @@ object RetrofitFactory {
             level = HttpLoggingInterceptor.Level.BODY
         }
 
-        // Intercepteur pour ajouter automatiquement la clé API dans les headers de chaque requête.
+        // Intercepteur pour ajouter automatiquement le token d'authentification dans les
+        // headers de chaque requête, selon le type de session :
+        //  - API_KEY : header "x-api-key" (clé API personnelle)
+        //  - OAUTH   : header "Authorization: Bearer" (jeton de session OIDC, ex: Authentik)
         val apiKeyInterceptor = Interceptor { chain ->
+            val authHeader = when (config.authType) {
+                AuthType.API_KEY -> "x-api-key" to config.apiKey
+                AuthType.OAUTH -> "Authorization" to "Bearer ${config.apiKey}"
+            }
             val request = chain.request().newBuilder()
-                .addHeader("x-api-key", config.apiKey)
+                .addHeader(authHeader.first, authHeader.second)
                 .build()
             chain.proceed(request)
         }

@@ -3,6 +3,7 @@ package com.minos2020.immichswipe.data.repository
 import android.content.Context
 import com.minos2020.immichswipe.core.AppLogger
 import com.minos2020.immichswipe.core.AppTheme
+import com.minos2020.immichswipe.core.AuthType
 import com.minos2020.immichswipe.core.IconPosition
 import com.minos2020.immichswipe.core.PlaybackBehavior
 import com.minos2020.immichswipe.core.SessionConfig
@@ -31,10 +32,18 @@ class SessionRepository(context: Context) {
     val sessionConfig: Flow<SessionConfig?> = combine(
         dataStore.getBaseUrl(),
         dataStore.getApiKey(),
-        dataStore.getUserId()
-    ) { url, key, userId ->
+        dataStore.getUserId(),
+        dataStore.getAuthType()
+    ) { url, key, userId, authType ->
         if (url != null && key != null && userId != null) {
-            SessionConfig(url, key, userId)
+            SessionConfig(
+                baseUrl = url,
+                apiKey = key,
+                userId = userId,
+                authType = authType?.let { type ->
+                    try { AuthType.valueOf(type) } catch (e: Exception) { null }
+                } ?: AuthType.API_KEY
+            )
         } else {
             null
         }
@@ -163,8 +172,8 @@ class SessionRepository(context: Context) {
      * Sauvegarde une nouvelle session. 
      * Grâce au Flow ci-dessus, tous les observateurs seront notifiés automatiquement.
      */
-    suspend fun saveSession(baseUrl: String, token: String, userId: String) {
-        dataStore.saveSession(baseUrl, token, userId)
+    suspend fun saveSession(baseUrl: String, token: String, userId: String, authType: AuthType = AuthType.API_KEY) {
+        dataStore.saveSession(baseUrl, token, userId, authType.name)
     }
 
     /**

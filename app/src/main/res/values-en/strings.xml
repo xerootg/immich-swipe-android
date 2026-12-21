@@ -17,6 +17,8 @@
     <string name="login_error_not_found">Incorrect URL: Immich does not seem to be installed at this address.</string>
     <string name="login_error_server">Internal Immich server error (%1$d).</string>
     <string name="login_error_ssl">SSL/HTTPS error. Check your certificate or use http (if supported).</string>
+    <string name="login_oauth_button">Login with OAuth</string>
+    <string name="login_or">or</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>

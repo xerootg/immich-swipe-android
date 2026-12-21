@@ -44,16 +44,22 @@ class SessionDataStore(private val context: Context) {
         private val KEY_DEFAULT_CARD_DISPLAY_MODE = stringPreferencesKey("default_card_display_mode")
         private val KEY_SWIPE_SORT_ORDER = stringPreferencesKey("swipe_sort_order")
         private val KEY_SWIPE_SORT_PRIORITY = stringPreferencesKey("swipe_sort_priority")
+        private val KEY_AUTH_TYPE = stringPreferencesKey("auth_type")
         private val KEY_IMMICH_OPEN_MODE = stringPreferencesKey("immich_open_mode")
         private val KEY_IMMICH_LONG_PRESS_WEB = androidx.datastore.preferences.core.booleanPreferencesKey("immich_long_press_web")
     }
 
-    suspend fun saveSession(baseUrl: String, apiKey: String, userId: String) {
+    suspend fun saveSession(baseUrl: String, apiKey: String, userId: String, authType: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_BASE_URL] = baseUrl
             prefs[KEY_API_KEY] = apiKey
             prefs[KEY_USER_ID] = userId
+            prefs[KEY_AUTH_TYPE] = authType
         }
+    }
+
+    fun getAuthType(): Flow<String?> {
+        return context.dataStore.data.map { it[KEY_AUTH_TYPE] }
     }
 
     fun getBaseUrl(): Flow<String?> {
