@@ -2,14 +2,19 @@ package com.minos2020.immichswipe.data.repository
 
 import com.minos2020.immichswipe.core.SessionManager
 import com.minos2020.immichswipe.core.SwipeSortOrder
-import com.minos2020.immichswipe.data.api.AssetOrder
 import com.minos2020.immichswipe.data.api.AssetEditAction
 import com.minos2020.immichswipe.data.api.AssetEditActionItem
+import com.minos2020.immichswipe.data.api.BoolFilter
 import com.minos2020.immichswipe.data.api.CreateStackRequest
 import com.minos2020.immichswipe.data.api.DeleteAssetsRequest
 import com.minos2020.immichswipe.data.api.EditAssetRequest
+import com.minos2020.immichswipe.data.api.EnumFilter
+import com.minos2020.immichswipe.data.api.IdsFilter
 import com.minos2020.immichswipe.data.api.ImmichApi
-import com.minos2020.immichswipe.data.api.SearchAssetsRequest
+import com.minos2020.immichswipe.data.api.MetadataSearchRequest
+import com.minos2020.immichswipe.data.api.SearchFilter
+import com.minos2020.immichswipe.data.api.SearchOrderBy
+import com.minos2020.immichswipe.data.api.StatisticsSearchRequest
 import com.minos2020.immichswipe.data.api.UpdateAssetsRequest
 import com.minos2020.immichswipe.data.local.dao.SwipeDecisionDao
 import com.minos2020.immichswipe.data.local.dao.AlbumAssetDao
@@ -97,12 +102,12 @@ class AssetRepository(
             return@channelFlow
         }
 
-        // Cas général : Albums Immich ou Collections virtuelles (Search API)
-        val serverOrder = if (sortOrder == SwipeSortOrder.DATE_ASC) AssetOrder.asc else AssetOrder.desc
-        val baseRequest = when (albumId) {
-            Album.VIRTUAL_ALL_ID -> SearchAssetsRequest(order = serverOrder)
-            Album.VIRTUAL_ORPHANS_ID -> SearchAssetsRequest(isNotInAlbum = true, order = serverOrder)
-            else -> SearchAssetsRequest(albumIds = listOf(albumId), order = serverOrder)
+        // Cas général : Albums Immich ou Collections virtuelles (Search API v4)
+        val serverOrder = if (sortOrder == SwipeSortOrder.DATE_ASC) "asc" else "desc"
+        val baseFilter = when (albumId) {
+            Album.VIRTUAL_ALL_ID -> SearchFilter()
+            Album.VIRTUAL_ORPHANS_ID -> SearchFilter(hasAlbums = BoolFilter(eq = false))
+            else -> SearchFilter(albumIds = IdsFilter(any = listOf(albumId)))
         }
 
         // On définit les types de visibilité à charger
@@ -113,13 +118,17 @@ class AssetRepository(
             visibilities.map { visibility ->
                 async {
                     val isCurrentBatchArchived = (visibility == "archive")
-                    var nextToFetch: String? = "1"
-                    while (nextToFetch != null) {
+                    val filter = baseFilter.copy(visibility = EnumFilter(eq = visibility))
+                    // Pagination v4 par curseur : null = première page, ensuite nextCursor de la réponse
+                    var cursor: String? = null
+                    while (true) {
                         val response = api.searchAssets(
-                            baseRequest.copy(
-                                visibility = visibility,
+                            MetadataSearchRequest(
+                                filter = filter,
                                 size = 1000,
-                                page = nextToFetch.toIntOrNull() ?: 1
+                                withExif = true,
+                                cursor = cursor,
+                                orderBy = SearchOrderBy(direction = serverOrder)
                             )
                         )
                         val newItems = response.assets.items
@@ -129,8 +138,8 @@ class AssetRepository(
                             }
                             // Mise à jour de l'indexation locale pour les compteurs du Home
                             if (albumAssetDao != null && userId != null) {
-                                albumAssetDao.insertAlbumAssets(newItems.map { 
-                                    AlbumAssetEntity(albumId, it.id, userId, isCurrentBatchArchived) 
+                                albumAssetDao.insertAlbumAssets(newItems.map {
+                                    AlbumAssetEntity(albumId, it.id, userId, isCurrentBatchArchived)
                                 })
                             }
                             // On émet la liste triée chronologiquement au fur et à mesure
@@ -138,8 +147,8 @@ class AssetRepository(
                             val snapshot = synchronized(allAssets) { allAssets.toList() }
                             send(snapshot.sortedByDescending { it.fileCreatedAt })
                         }
-                        nextToFetch = response.assets.nextPage
-                        if (allAssets.size > 500000) break
+                        cursor = response.assets.nextCursor
+                        if (cursor == null || allAssets.size > 500000) break
                     }
                 }
             }.awaitAll()
@@ -150,12 +159,12 @@ class AssetRepository(
         return try {
             if (includeArchived) {
                 coroutineScope {
-                    val timeline = async { api.getSearchStatistics(SearchAssetsRequest(visibility = "timeline")).total }
-                    val archive = async { api.getSearchStatistics(SearchAssetsRequest(visibility = "archive")).total }
+                    val timeline = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(visibility = EnumFilter(eq = "timeline")))).total }
+                    val archive = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(visibility = EnumFilter(eq = "archive")))).total }
                     timeline.await() + archive.await()
                 }
             } else {
-                api.getSearchStatistics(SearchAssetsRequest(visibility = "timeline")).total
+                api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(visibility = EnumFilter(eq = "timeline")))).total
             }
         } catch (_: Exception) {
             0
@@ -167,12 +176,12 @@ class AssetRepository(
         return try {
             if (includeArchived) {
                 coroutineScope {
-                    val timeline = async { api.getSearchStatistics(SearchAssetsRequest(albumIds = albumIds, visibility = "timeline")).total }
-                    val archive = async { api.getSearchStatistics(SearchAssetsRequest(albumIds = albumIds, visibility = "archive")).total }
+                    val timeline = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "timeline")))).total }
+                    val archive = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "archive")))).total }
                     timeline.await() + archive.await()
                 }
             } else {
-                api.getSearchStatistics(SearchAssetsRequest(albumIds = albumIds, visibility = "timeline")).total
+                api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "timeline")))).total
             }
         } catch (_: Exception) {
             0
@@ -183,12 +192,12 @@ class AssetRepository(
         return try {
             if (includeArchived) {
                 coroutineScope {
-                    val timeline = async { api.getSearchStatistics(SearchAssetsRequest(isNotInAlbum = true, visibility = "timeline")).total }
-                    val archive = async { api.getSearchStatistics(SearchAssetsRequest(isNotInAlbum = true, visibility = "archive")).total }
+                    val timeline = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(hasAlbums = BoolFilter(eq = false), visibility = EnumFilter(eq = "timeline")))).total }
+                    val archive = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(hasAlbums = BoolFilter(eq = false), visibility = EnumFilter(eq = "archive")))).total }
                     timeline.await() + archive.await()
                 }
             } else {
-                api.getSearchStatistics(SearchAssetsRequest(isNotInAlbum = true, visibility = "timeline")).total
+                api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(hasAlbums = BoolFilter(eq = false), visibility = EnumFilter(eq = "timeline")))).total
             }
         } catch (_: Exception) {
             0

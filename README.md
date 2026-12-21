@@ -53,6 +53,8 @@ Inspired by the [Sponge](https://play.google.com/store/apps/details?id=com.prism
 
 ## ⚙️ Configuration
 
+**Server requirement**: this app needs an Immich server running **v3.2.0 or newer**.
+
 1. Enter your Immich server URL (e.g., `https://immich.your-domain.com`).
 2. Enter your Immich API Key (if you don't have it already, [create one here](https://my.immich.app/user-settings?isOpen=api-keys))
    - **Required Permissions**: For the app to function correctly, your API key must have the following permissions:

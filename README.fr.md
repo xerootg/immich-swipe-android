@@ -53,6 +53,8 @@ Inspirée par l'application [Sponge](https://play.google.com/store/apps/details?
 
 ## ⚙️ Configuration
 
+**Prérequis serveur** : l'application nécessite un serveur Immich en **v3.2.0 ou plus récent**.
+
 1. Entrez l'URL de votre serveur Immich (ex: `https://immich.votre-domaine.fr`).
 2. Entrez votre clé API Immich (si vous n'en avez pas, [créez en une](https://my.immich.app/user-settings?isOpen=api-keys))
    - **Permissions nécessaires** : Pour le bon fonctionnement de l'application, votre clé API doit avoir les permissions suivantes :

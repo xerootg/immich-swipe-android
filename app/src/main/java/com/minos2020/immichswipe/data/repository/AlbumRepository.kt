@@ -2,8 +2,11 @@ package com.minos2020.immichswipe.data.repository
 
 import com.minos2020.immichswipe.core.SessionManager
 import com.minos2020.immichswipe.data.api.AddAssetsToAlbumRequest
+import com.minos2020.immichswipe.data.api.EnumFilter
+import com.minos2020.immichswipe.data.api.IdsFilter
 import com.minos2020.immichswipe.data.api.ImmichApi
-import com.minos2020.immichswipe.data.api.SearchAssetsRequest
+import com.minos2020.immichswipe.data.api.SearchFilter
+import com.minos2020.immichswipe.data.api.StatisticsSearchRequest
 import com.minos2020.immichswipe.data.local.dao.AlbumAssetDao
 import com.minos2020.immichswipe.domain.model.Album
 import kotlinx.coroutines.async
@@ -36,7 +39,12 @@ class AlbumRepository(
                 async {
                     val archiveCount = try {
                         api.getSearchStatistics(
-                            SearchAssetsRequest(albumIds = listOf(album.id), visibility = "archive")
+                            StatisticsSearchRequest(
+                                filter = SearchFilter(
+                                    albumIds = IdsFilter(any = listOf(album.id)),
+                                    visibility = EnumFilter(eq = "archive")
+                                )
+                            )
                         ).total
                     } catch (_: Exception) {
                         0
