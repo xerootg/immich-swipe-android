@@ -73,9 +73,28 @@ data class SwipeUiState(
     // Statistiques pré-calculées pour le Review Screen (Performance)
     val summaryDeletedAssets: List<Asset> = emptyList(),
     val summaryCounts: Map<SwipeDecision, Int> = emptyMap(),
-    val summarySizes: Map<SwipeDecision, Long> = emptyMap()
+    val summarySizes: Map<SwipeDecision, Long> = emptyMap(),
+
+    // Grouped cards: primary asset id -> assets that share its decisions
+    // (the RAW behind a JPEG, or the other members of an Immich stack).
+    val companions: Map<String, List<Asset>> = emptyMap(),
+    // Primary ids of RAW+JPEG pairs that are not an Immich stack yet.
+    val pendingStacks: Set<String> = emptySet()
 ) {
     val currentAsset: Asset? get() = assets.getOrNull(currentIndex)
+
+    /** Every asset id a decision on [primaryId] applies to, the primary first. */
+    fun groupIds(primaryId: String): List<String> =
+        listOf(primaryId) + (companions[primaryId]?.map { it.id } ?: emptyList())
+
+    /** Known size of [primaryId] plus all of its companions. */
+    fun groupSize(primaryId: String, fallback: Long = 0L): Long {
+        val primary = assetSizes[primaryId]
+            ?: assets.find { it.id == primaryId }?.exifInfo?.fileSizeInBytes
+            ?: fallback
+        val rest = companions[primaryId]?.sumOf { assetSizes[it.id] ?: it.exifInfo?.fileSizeInBytes ?: fallback } ?: 0L
+        return primary + rest
+    }
     
     /**
      * Retourne si un asset est favori en tenant compte des modifs locales.
@@ -126,7 +145,7 @@ data class SwipeUiState(
         val avg = if (knownSizes.isEmpty()) 0L else knownSizes.sum() / knownSizes.size
         
         return unprocessed.sumOf { asset ->
-            val size = assetSizes[asset.id] ?: asset.exifInfo?.fileSizeInBytes ?: 0L
+            val size = groupSize(asset.id)
             if (size > 0) size else avg
         }
     }

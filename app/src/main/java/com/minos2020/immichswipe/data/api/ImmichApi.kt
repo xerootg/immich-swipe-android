@@ -53,7 +53,30 @@ interface ImmichApi {
 
     @PUT("api/albums/{id}/assets")
     suspend fun addAssetsToAlbum(@Path("id") albumId: String, @Body request: AddAssetsToAlbumRequest)
+
+    /** Lists the user's stacks. Needs the `stack.read` API key permission. */
+    @GET("api/stacks")
+    suspend fun getStacks(): List<StackResponse>
+
+    /** Creates a stack; the first id becomes the primary. Needs `stack.create`. */
+    @POST("api/stacks")
+    suspend fun createStack(@Body request: CreateStackRequest): StackResponse
 }
+
+data class CreateStackRequest(
+    val assetIds: List<String>
+)
+
+/** Only the ids are read; the server also sends full asset objects. */
+data class StackResponse(
+    val id: String,
+    val primaryAssetId: String,
+    val assets: List<StackMember> = emptyList()
+)
+
+data class StackMember(
+    val id: String
+)
 
 /**
  * Corps de la requête pour ajouter des assets à un album.
