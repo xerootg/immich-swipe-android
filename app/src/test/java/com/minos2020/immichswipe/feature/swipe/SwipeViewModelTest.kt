@@ -5,8 +5,10 @@ import com.minos2020.immichswipe.data.repository.AssetRepository
 import com.minos2020.immichswipe.data.repository.SessionRepository
 import com.minos2020.immichswipe.data.repository.SwipeDecisionRepository
 import com.minos2020.immichswipe.data.repository.AlbumRepository
+import com.minos2020.immichswipe.domain.StackIndex
 import com.minos2020.immichswipe.domain.model.Album
 import com.minos2020.immichswipe.domain.model.Asset
+import com.minos2020.immichswipe.domain.model.ExifInfo
 import com.minos2020.immichswipe.data.local.entity.SwipeDecisionEntity
 import com.minos2020.immichswipe.core.SessionConfig
 import com.minos2020.immichswipe.core.SwipeSortOrder
@@ -17,6 +19,9 @@ import com.minos2020.immichswipe.core.PlaybackBehavior
 import android.util.Log
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.mockk.coVerify
+import io.mockk.coEvery
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +102,11 @@ class SwipeViewModelTest {
 
         every { swipeDecisionRepository.getDecisionsForAlbum(testAlbum.id, testUserId) } returns decisionsFlow
         every { assetRepository.getAssetsByAlbum(any(), any(), any(), any(), any()) } returns assetsFlow
+        coEvery { assetRepository.getStackIndex() } returns StackIndex()
+        // Sinon le mock relaxé renvoie un Asset vide (id="") qui écrase la carte dans loadAssetDetail
+        coEvery { assetRepository.getAssetDetail(any(), any()) } answers {
+            assetsFlow.value.first { it.id == firstArg() }
+        }
     }
 
     @After
@@ -117,6 +127,112 @@ class SwipeViewModelTest {
         exifInfo = null,
         isEdited = false
     )
+
+    // Une paire RAW+JPEG : même stem, même propriétaire, capture à 2s maximum d'écart
+    private fun createPairedAssets(): List<Asset> {
+        val time = "2026-12-20T10:00:00.000Z"
+        val raw = Asset(
+            id = "raw1",
+            ownerId = "owner1",
+            fileCreatedAt = time,
+            type = "IMAGE",
+            isFavorite = false,
+            isArchived = false,
+            isLocked = false,
+            isTrashed = false,
+            originalFileName = "DSC_0001.NEF",
+            exifInfo = ExifInfo(dateTimeOriginal = time),
+            isEdited = false
+        )
+        val jpg = raw.copy(id = "jpg1", originalFileName = "DSC_0001.JPG")
+        return listOf(raw, jpg)
+    }
+
+    @Test
+    fun `A RAW+JPEG pair shows as one asset in the timeline`() = runTest {
+        assetsFlow.value = createPairedAssets()
+
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.assets.size)
+        assertEquals("jpg1", viewModel.uiState.value.assets[0].id)
+        assertEquals(listOf("raw1"), viewModel.uiState.value.companions["jpg1"]?.map { it.id })
+        assertTrue(viewModel.uiState.value.pendingStacks.contains("jpg1"))
+    }
+
+    @Test
+    fun `Swiping a pair saves the decision for both ids`() = runTest {
+        assetsFlow.value = createPairedAssets()
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onSwipe(SwipeDecision.DELETE)
+        testScheduler.advanceUntilIdle()
+
+        coVerify {
+            swipeDecisionRepository.saveDecision(eq("jpg1"), any(), any(), eq("DELETE"), any(), any())
+            swipeDecisionRepository.saveDecision(eq("raw1"), any(), any(), eq("DELETE"), any(), any())
+        }
+    }
+
+    @Test
+    fun `applyChanges deletes both ids of a deleted pair`() = runTest {
+        assetsFlow.value = createPairedAssets()
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onSwipe(SwipeDecision.DELETE)
+        testScheduler.advanceUntilIdle()
+        viewModel.applyChanges()
+        testScheduler.advanceUntilIdle()
+
+        coVerify { assetRepository.deleteAssets(listOf("jpg1", "raw1")) }
+    }
+
+    @Test
+    fun `applyChanges creates a stack for a kept pair`() = runTest {
+        assetsFlow.value = createPairedAssets()
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onSwipe(SwipeDecision.KEEP)
+        testScheduler.advanceUntilIdle()
+        viewModel.applyChanges()
+        testScheduler.advanceUntilIdle()
+
+        coVerify { assetRepository.createStack(listOf("jpg1", "raw1")) }
+    }
+
+    @Test
+    fun `applyChanges does not create a stack for a deleted pair`() = runTest {
+        assetsFlow.value = createPairedAssets()
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onSwipe(SwipeDecision.DELETE)
+        testScheduler.advanceUntilIdle()
+        viewModel.applyChanges()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { assetRepository.createStack(any()) }
+    }
+
+    @Test
+    fun `A createStack failure does not fail the sync`() = runTest {
+        assetsFlow.value = createPairedAssets()
+        coEvery { assetRepository.createStack(any()) } throws RuntimeException("missing stack.create")
+        val viewModel = SwipeViewModel(assetRepository, sessionRepository, swipeDecisionRepository, albumRepository, testAlbum)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onSwipe(SwipeDecision.KEEP)
+        testScheduler.advanceUntilIdle()
+        viewModel.applyChanges()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(null, viewModel.uiState.value.error)
+        assertEquals(false, viewModel.uiState.value.isSyncing)
+    }
 
     @Test
     fun `Timeline size must equal Total assets minus Synced assets`() = runTest {
