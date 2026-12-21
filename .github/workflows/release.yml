@@ -1,0 +1,61 @@
+name: Release APK
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      # versionCode starts above upstream's 9 and always increases, so installs update in place.
+      # versionName tracks the versionName in app/build.gradle.kts, with a fork suffix.
+      - run: |
+          echo "CI_VERSION_CODE=$((1000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+          base=$(sed -n 's/.*versionName = .*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          if [ -z "$base" ]; then
+            echo "::error::could not parse versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "CI_VERSION_NAME=${base}-xero.${{ github.run_number }}" >> "$GITHUB_ENV"
+      # No debug fallback: the release must be signed or the job fails.
+      - run: |
+          if [ -z "$ANDROID_KEYSTORE_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 secret not set: cannot sign the release APK"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      - run: sh gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: Verify APK signature
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)"
+          "$bt/apksigner" verify --print-certs "$apk"
+          "$bt/aapt2" dump badging "$apk" | head -n1
+      - name: Create release
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "immich-swipe-$CI_VERSION_NAME.apk"
+          gh release create "v$CI_VERSION_NAME" \
+            --title "Immich Swipe $CI_VERSION_NAME" \
+            --generate-notes \
+            --latest \
+            --target "$GITHUB_SHA" \
+            "immich-swipe-$CI_VERSION_NAME.apk"
+        env:
+          GH_TOKEN: ${{ github.token }}

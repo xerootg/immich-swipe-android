@@ -13,11 +13,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.minos2020.immichswipe"
+        applicationId = "io.github.xerootg.immichswipe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "3.0.1"
+        // CI overrides the version on release builds; local builds keep the upstream values.
+        versionCode = System.getenv("CI_VERSION_CODE")?.toInt() ?: 9
+        versionName = System.getenv("CI_VERSION_NAME") ?: "3.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -29,9 +30,21 @@ android {
         includeInBundle = false
     }
 
+    // Release signing comes from the environment (CI decodes the keystore from a secret). Without it
+    // the release build type stays unsigned, so PR builds and local builds need nothing extra.
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    if (keystorePath != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "immich-swipe"
+            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
