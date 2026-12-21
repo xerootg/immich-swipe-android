@@ -176,12 +176,12 @@ class AssetRepository(
         return try {
             if (includeArchived) {
                 coroutineScope {
-                    val timeline = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "timeline")))).total }
-                    val archive = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "archive")))).total }
+                    val timeline = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(all = albumIds), visibility = EnumFilter(eq = "timeline")))).total }
+                    val archive = async { api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(all = albumIds), visibility = EnumFilter(eq = "archive")))).total }
                     timeline.await() + archive.await()
                 }
             } else {
-                api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(any = albumIds), visibility = EnumFilter(eq = "timeline")))).total
+                api.getSearchStatistics(StatisticsSearchRequest(filter = SearchFilter(albumIds = IdsFilter(all = albumIds), visibility = EnumFilter(eq = "timeline")))).total
             }
         } catch (_: Exception) {
             0
