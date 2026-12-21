@@ -22,12 +22,27 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.ImmichSwipe"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Retour du flow OAuth/OIDC Immich (ex: Authentik).
+                 Même URI de redirection que l'app mobile officielle :
+                 app.immich:///oauth-callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="app.immich"
+                    android:pathPrefix="/oauth-callback" />
             </intent-filter>
         </activity>
 

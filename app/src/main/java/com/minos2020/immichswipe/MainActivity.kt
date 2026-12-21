@@ -30,12 +30,28 @@ import com.minos2020.immichswipe.data.repository.AssetRepository
 import com.minos2020.immichswipe.data.repository.SwipeDecisionRepository
 import com.minos2020.immichswipe.data.repository.UserRepository
 import com.minos2020.immichswipe.data.local.AppDatabase
+import com.minos2020.immichswipe.data.oauth.OAuthCallbackBus
 import com.minos2020.immichswipe.feature.auth.AuthScreen
 import com.minos2020.immichswipe.feature.auth.AuthViewModelFactory
 import com.minos2020.immichswipe.feature.common.LoadingScreen
 import com.minos2020.immichswipe.feature.home.HomeViewModelFactory
 
 class MainActivity : ComponentActivity() {
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Retour du navigateur pendant que l'app tourne déjà (launchMode singleTask)
+        handleOAuthIntent(intent)
+    }
+
+    private fun handleOAuthIntent(intent: android.content.Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "app.immich" && data.toString().contains("oauth-callback")) {
+            AppLogger.i("MainActivity", "Callback OAuth reçu : $data")
+            OAuthCallbackBus.post(data.toString())
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +65,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+
+        // Deep link OAuth : retour du navigateur vers app.immich:///oauth-callback
+        handleOAuthIntent(intent)
 
         val sessionRepository = SessionRepository(applicationContext)
         val authRepository = AuthRepository()

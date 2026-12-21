@@ -63,6 +63,22 @@ interface ImmichApi {
     /** Creates a stack; the first id becomes the primary. Needs `stack.create`. */
     @POST("api/stacks")
     suspend fun createStack(@Body request: CreateStackRequest): StackResponse
+
+    // ---- Endpoints publics (aucune authentification requise) ----
+
+    @GET("api/server/features")
+    suspend fun getServerFeatures(): ServerFeatures
+
+    @GET("api/server/config")
+    suspend fun getServerConfig(): ServerConfig
+
+    // ---- Endpoints OAuth / OIDC (ex: Authentik) ----
+
+    @POST("api/oauth/authorize")
+    suspend fun oauthAuthorize(@Body request: OAuthAuthorizeRequest): OAuthAuthorizeResponse
+
+    @POST("api/oauth/callback")
+    suspend fun oauthCallback(@Body request: OAuthCallbackRequest): LoginResponse
 }
 
 data class CreateStackRequest(
@@ -78,6 +94,63 @@ data class StackResponse(
 
 data class StackMember(
     val id: String
+)
+
+/**
+ * Corps de la requête POST /api/oauth/authorize.
+ * L'app génère le state et le challenge PKCE (S256) et demande au serveur
+ * de construire l'URL d'autorisation vers le fournisseur OIDC.
+ */
+data class OAuthAuthorizeRequest(
+    val redirectUri: String,
+    val state: String,
+    val codeChallenge: String
+)
+
+/**
+ * Réponse de POST /api/oauth/authorize : l'URL à ouvrir dans le navigateur.
+ */
+data class OAuthAuthorizeResponse(
+    val url: String
+)
+
+/**
+ * Corps de la requête POST /api/oauth/callback.
+ * On renvoie l'URL de callback complète reçue par le deep link, avec le state
+ * et le verifier PKCE d'origine. Le serveur échange le code auprès du fournisseur.
+ */
+data class OAuthCallbackRequest(
+    val url: String,
+    val state: String,
+    val codeVerifier: String
+)
+
+/**
+ * Réponse de POST /api/oauth/callback (identique à la réponse de login classique).
+ * Le accessToken est un jeton de session Immich à envoyer en "Authorization: Bearer".
+ */
+data class LoginResponse(
+    val accessToken: String,
+    val userId: String,
+    val userEmail: String? = null,
+    val name: String? = null,
+    val isAdmin: Boolean = false
+)
+
+/**
+ * Extrait de GET /api/server/features (endpoint public).
+ * Seul le flag OAuth nous intéresse ici.
+ */
+data class ServerFeatures(
+    val oauth: Boolean = false
+)
+
+/**
+ * Extrait de GET /api/server/config (endpoint public).
+ * Permet de récupérer le libellé du bouton OAuth configuré côté serveur.
+ */
+data class ServerConfig(
+    val oauthButtonText: String? = null
 )
 
 /**

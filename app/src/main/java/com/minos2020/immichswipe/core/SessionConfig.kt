@@ -1,9 +1,19 @@
 package com.minos2020.immichswipe.core
 
+/**
+ * Définit comment le token de session doit être envoyé au serveur Immich.
+ */
+enum class AuthType {
+    API_KEY, // Clé API personnelle, envoyée via le header "x-api-key"
+    OAUTH    // Jeton de session obtenu via le flow OAuth/OIDC (ex: Authentik),
+             // envoyé via le header "Authorization: Bearer"
+}
+
 data class SessionConfig(
     val baseUrl: String,
     val apiKey: String,
-    val userId: String = ""
+    val userId: String = "",
+    val authType: AuthType = AuthType.API_KEY
 )
 
 /**

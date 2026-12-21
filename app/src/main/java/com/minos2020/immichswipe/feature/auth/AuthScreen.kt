@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.*
@@ -18,10 +19,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.minos2020.immichswipe.R
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
+import com.minos2020.immichswipe.core.AppLogger
 
 
 /**
@@ -33,6 +36,22 @@ fun AuthScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Ouverture du navigateur pour le flow OAuth quand le ViewModel expose une URL.
+    val context = LocalContext.current
+    LaunchedEffect(state.browserUrl) {
+        state.browserUrl?.let { url ->
+            try {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                )
+            } catch (e: Exception) {
+                // Aucun navigateur disponible
+                AppLogger.e("Auth", "Impossible d'ouvrir le navigateur pour OAuth", e)
+            }
+            viewModel.onBrowserUrlConsumed()
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -106,6 +125,40 @@ fun AuthScreen(
                         )
                     } else {
                         Text(stringResource(R.string.login_button), fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Connexion OAuth/OIDC (ex: Authentik), proposée uniquement si le
+                // serveur Immich l'a annoncée via /api/server/features
+                if (state.oauthAvailable) {
+                    Text(
+                        text = stringResource(R.string.login_or),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedButton(
+                        onClick = { viewModel.startOAuth() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        enabled = !state.isOAuthLoading,
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        if (state.isOAuthLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Default.AccountCircle, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = state.oauthButtonLabel
+                                    ?: stringResource(R.string.login_oauth_button),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
