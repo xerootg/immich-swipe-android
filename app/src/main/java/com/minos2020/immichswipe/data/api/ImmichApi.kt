@@ -1,5 +1,6 @@
 package com.minos2020.immichswipe.data.api
 
+import com.google.gson.annotations.SerializedName
 import com.minos2020.immichswipe.domain.model.Album
 import com.minos2020.immichswipe.domain.model.Asset
 import com.minos2020.immichswipe.domain.model.User
@@ -24,12 +25,13 @@ interface ImmichApi {
 //    @GET("api/albums/{id}")
 //    suspend fun getAlbumInfo(@Path("id") albumId: String): AlbumWithAssets
 
-    // Nouveau Endpoint à utiliser à partir de la version v3 du serveur Immich
+    // Endpoints API v4 (serveur Immich >= v3.2.0) : le filtre est porté par l'objet `filter`,
+    // les anciens champs de premier niveau (albumIds, visibility, page, ...) sont dépréciés.
     @POST("api/search/metadata")
-    suspend fun searchAssets(@Body request: SearchAssetsRequest): SearchResponse
+    suspend fun searchAssets(@Body request: MetadataSearchRequest): SearchResponse
 
     @POST("api/search/statistics")
-    suspend fun getSearchStatistics(@Body request: SearchAssetsRequest): SearchStatisticsResponse
+    suspend fun getSearchStatistics(@Body request: StatisticsSearchRequest): SearchStatisticsResponse
 
     @GET("api/assets/{id}")
     suspend fun getAssetDetail(@Path("id") assetId: String): Asset
@@ -121,24 +123,60 @@ data class DeleteAssetsRequest(
 
 /**
  * Corps de la requête pour récupérer des assets.
- * Basé sur l'endpoint /api/search/metadata
+ * Basé sur l'endpoint /api/search/metadata (API v4).
+ * Gson omet les champs null : un filtre non positionné n'est pas envoyé.
  */
-data class SearchAssetsRequest(
-    val albumIds: List<String>? = null,
-    val ids: List<String>? = null, // A vérifier si supporté ou si c'est 'id' unique
-    val isNotInAlbum: Boolean? = null,
+data class MetadataSearchRequest(
+    val filter: SearchFilter? = null,
     val size: Int = 1000,
-    val page: Int = 1,
-    val visibility: String? = null, // archive, timeline, hidden, locked
-    val type: String? = null, // IMAGE, VIDEO
     val withExif: Boolean = true,
-    val isFavorite: Boolean? = null,
-    val order: AssetOrder? = null
+    val withPeople: Boolean? = null,
+    val withStacked: Boolean? = null,
+    val cursor: String? = null,
+    val orderBy: SearchOrderBy? = null
 )
 
-enum class AssetOrder {
-    asc, desc
-}
+/**
+ * Tri v4 ; le champ est fixé sur fileCreatedAt pour préserver l'ordre chronologique.
+ */
+data class SearchOrderBy(
+    val field: String = "fileCreatedAt",
+    val direction: String // asc ou desc
+)
+
+/**
+ * Corps de la requête pour /api/search/statistics (API v4).
+ */
+data class StatisticsSearchRequest(
+    val filter: SearchFilter? = null
+)
+
+/**
+ * Filtre de recherche v4 (SearchFilter). Les champs laissés à null ne sont pas envoyés.
+ * Une liste ne doit jamais être vide : ne construire un IdsFilter/EnumFilter qu'avec au moins un élément.
+ */
+data class SearchFilter(
+    val albumIds: IdsFilter? = null,
+    val hasAlbums: BoolFilter? = null,
+    val visibility: EnumFilter? = null, // archive, timeline, hidden, locked
+    val type: EnumFilter? = null, // IMAGE, VIDEO
+    val isFavorite: BoolFilter? = null
+)
+
+data class IdsFilter(
+    val any: List<String>? = null,
+    val all: List<String>? = null,
+    val none: List<String>? = null
+)
+
+data class BoolFilter(val eq: Boolean)
+
+data class EnumFilter(
+    val eq: String? = null,
+    val ne: String? = null,
+    @SerializedName("in") val inList: List<String>? = null,
+    val notIn: List<String>? = null
+)
 
 data class SearchResponse(
     val assets: SearchAssetResult
@@ -149,12 +187,11 @@ data class SearchStatisticsResponse(
 )
 
 /**
- * Détail des assets trouvés.
+ * Détail des assets trouvés. La pagination v4 utilise nextCursor (null = dernière page).
  */
 data class SearchAssetResult(
     val items: List<Asset>,
-    val total: Int,
-    val nextPage: String? = null
+    val nextCursor: String? = null
 )
 
 /**
