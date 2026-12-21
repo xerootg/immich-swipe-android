@@ -40,6 +40,7 @@ Inspired by the [Sponge](https://play.google.com/store/apps/details?id=com.prism
 - **Review Mode**: Review all your swipe decisions before syncing and see estimated reclaimed space.
 - **Asset Descriptions**: View, create, or edit asset descriptions directly from the metadata panel, synced in real-time with the server.
 - **Media Rotation**: Rotate photos on-the-fly directly from the swipe card, with optional server-side sync.
+- **RAW+JPEG pairs**: shown as one card; kept pairs become Immich stacks.
 
 #### Home screen
 - **Quick Album Actions**: Swipe left on any album in the home screen list to quickly reset its decisions or mark everything as "KEEP".
@@ -66,6 +67,7 @@ Inspired by the [Sponge](https://play.google.com/store/apps/details?id=com.prism
      - `asset.download` (Optional --> if you want to share assets)
      - `asset.edit.create` (Optional --> if you want to sync photo rotations)
      - `userProfileImage.read` (Optional --> to show user profile image)
+     - `stack.read` and `stack.create` (Optional --> to show and create RAW+JPEG stacks)
 3. Select an album and start sorting!
 
 ## 📦 Installation

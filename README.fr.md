@@ -40,6 +40,7 @@ Inspirée par l'application [Sponge](https://play.google.com/store/apps/details?
 - **Mode Revue** : Vérifiez toutes vos décisions avant la synchronisation et visualisez l'estimation de l'espace libéré.
 - **Descriptions des Médias** : Consultez, créez ou modifiez les descriptions directement depuis le panneau d'informations, synchronisées en temps réel avec le serveur.
 - **Rotation des Photos** : Pivotez vos photos à la volée directement depuis la carte de tri, avec synchronisation optionnelle sur le serveur.
+- **Paires RAW+JPEG** : affichées comme une seule carte ; les paires gardées deviennent des piles Immich.
 
 #### Écran d'accueil
 - **Actions Rapides sur Albums** : Swipez vers la gauche sur un album dans la liste pour réinitialiser rapidement ses décisions ou tout marquer comme "KEEP".
@@ -66,6 +67,7 @@ Inspirée par l'application [Sponge](https://play.google.com/store/apps/details?
      - `asset.download` (Optionnel --> si vous souhaitez partager vos médias)
      - `asset.edit.create` (Optionnel --> si vous souhaitez synchroniser la rotation des photos)
      - `userProfileImage.read` (Optionnel --> permet d'afficher l'image du profil utilisateur)
+     - `stack.read` et `stack.create` (Optionnels --> pour afficher et créer des piles RAW+JPEG)
 3. Sélectionnez un album et commencez à trier !
 
 ## 📦 Installation

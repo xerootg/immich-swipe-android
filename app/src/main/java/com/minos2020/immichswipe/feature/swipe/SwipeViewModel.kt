@@ -13,6 +13,8 @@ import com.minos2020.immichswipe.data.repository.SessionRepository
 import com.minos2020.immichswipe.data.repository.SwipeDecisionRepository
 import com.minos2020.immichswipe.data.local.entity.SwipeDecisionEntity
 import com.minos2020.immichswipe.data.repository.AlbumRepository
+import com.minos2020.immichswipe.domain.CardGrouping
+import com.minos2020.immichswipe.domain.StackIndex
 import com.minos2020.immichswipe.domain.model.Album
 import com.minos2020.immichswipe.domain.model.Asset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,7 @@ class SwipeViewModel(
     private var assetsJob: kotlinx.coroutines.Job? = null
     private val allAssetsFoundFlow = MutableStateFlow<List<Asset>>(emptyList())
     private val isAssetsLoadingFlow = MutableStateFlow(false)
+    private val stackIndexFlow = MutableStateFlow(StackIndex())
 
     init {
         loadAssetsAndDecisions()
@@ -291,6 +294,17 @@ class SwipeViewModel(
                 val sortOrder = sessionRepository.swipeSortOrder.first()
                 val isChronologicalSort = sortOrder == SwipeSortOrder.DATE_DESC || sortOrder == SwipeSortOrder.DATE_ASC
 
+                // Existing Immich stacks, so each one shows as a single card.
+                // Without the stack.read permission the app still pairs RAW+JPEG itself.
+                launch {
+                    try {
+                        stackIndexFlow.value = assetRepository.getStackIndex()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        AppLogger.w("Swipe", "Could not read Immich stacks: ${e.message}")
+                    }
+                }
+
                 // Lancement du chargement des assets en parallèle
                 launch {
                     try {
@@ -318,15 +332,16 @@ class SwipeViewModel(
                     swipeDecisionRepository.getDecisionsForAlbum(album.id, config.userId),
                     allAssetsFoundFlow,
                     isAssetsLoadingFlow,
-                    sessionRepository.sessionConfig // On ajoute la config ici pour être réactif au changement d'utilisateur
-                ) { localDecisions, allAssetsFound, isFetching, currentConfig ->
+                    sessionRepository.sessionConfig, // On ajoute la config ici pour être réactif au changement d'utilisateur
+                    stackIndexFlow
+                ) { localDecisions, allAssetsFound, isFetching, currentConfig, stackIndex ->
                     // SECURITÉ ANTI-FUITE : Si l'utilisateur a changé, on vide tout
                     if (currentConfig != null && lastLoadedUserId != null && lastLoadedUserId != currentConfig.userId) {
                          android.util.Log.w("Swipe", "Fuite détectée (UserId différent), purge forcée")
-                         return@combine Triple(emptyList<SwipeDecisionEntity>(), emptyList<Asset>(), isFetching)
+                         return@combine LoadSnapshot(emptyList(), emptyList(), isFetching, StackIndex())
                     }
-                    Triple(localDecisions, allAssetsFound, isFetching)
-                }.collect { (localDecisions, allAssetsFound, isFetching) ->
+                    LoadSnapshot(localDecisions, allAssetsFound, isFetching, stackIndex)
+                }.collect { (localDecisions, allAssetsFound, isFetching, stackIndex) ->
                     // Re-vérification après le collect pour être absolument certain avant de mettre à jour le State
                     val currentConfig = sessionRepository.sessionConfig.first()
                     if (currentConfig != null && lastLoadedUserId != null && lastLoadedUserId != currentConfig.userId) {
@@ -362,8 +377,16 @@ class SwipeViewModel(
                     // 3. Filtrage de la pile de travail
                     val isVirtualSkipped = album.id == Album.VIRTUAL_SKIPPED_ID
                     val syncedIds = if (isVirtualSkipped) emptySet() else initialSyncedDecisions.keys
-                    val workPile = allAssetsFound.filter { !syncedIds.contains(it.id) }
+                    val unsynced = allAssetsFound.filter { !syncedIds.contains(it.id) }
+
+                    // One card per Immich stack or RAW+JPEG pair; the pile only holds primaries.
+                    val cards = CardGrouping.build(unsynced, stackIndex)
+                    val workPile = cards.map { it.group.primary }
                     val workPileIds = workPile.map { it.id }.toSet()
+                    val companions = cards.filter { it.group.companions.isNotEmpty() }
+                        .associate { it.group.primary.id to it.group.companions }
+                    val pendingStacks = cards.filter { it.needsStack }.map { it.group.primary.id }.toSet()
+                    _uiState.update { it.copy(companions = companions, pendingStacks = pendingStacks) }
 
                     // On met à jour la liste maître (non triée)
                     masterWorkPile = workPile
@@ -444,8 +467,8 @@ class SwipeViewModel(
             // Mise à jour des compteurs
             counts[decision] = (counts[decision] ?: 0) + 1
             
-            // Mise à jour des tailles (on utilise la taille réelle ou la moyenne)
-            val size = assetSizes[asset.id] ?: asset.exifInfo?.fileSizeInBytes ?: avgSize
+            // Mise à jour des tailles (on utilise la taille réelle ou la moyenne), companions included
+            val size = state.groupSize(asset.id, fallback = avgSize)
             sizes[decision] = (sizes[decision] ?: 0L) + size
 
             // Liste spécifique pour la grille de suppression
@@ -584,8 +607,9 @@ class SwipeViewModel(
         val currentState = _uiState.value
         val currentAsset = currentState.currentAsset ?: return
         val currentSize = currentState.assetSizes[currentAsset.id] ?: currentAsset.exifInfo?.fileSizeInBytes
+        val companions = currentState.companions[currentAsset.id].orEmpty()
 
-        // 1. Sauvegarde en base locale (Room)
+        // 1. Sauvegarde en base locale (Room), for the card and every companion
         viewModelScope.launch {
             val config = sessionRepository.sessionConfig.first() ?: return@launch
             swipeDecisionRepository.saveDecision(
@@ -596,6 +620,16 @@ class SwipeViewModel(
                 fileSize = currentSize,
                 isSynced = false // Toujours false au départ, même pour SKIP
             )
+            companions.forEach { companion ->
+                swipeDecisionRepository.saveDecision(
+                    assetId = companion.id,
+                    albumId = album.id,
+                    userId = config.userId,
+                    decision = decision.name,
+                    fileSize = companion.exifInfo?.fileSizeInBytes,
+                    isSynced = false
+                )
+            }
         }
 
         // 2. Mise à jour de l'UI
@@ -765,7 +799,7 @@ class SwipeViewModel(
      */
     fun resetSessionDecisions() {
         val currentState = _uiState.value
-        val unsyncedIds = currentState.decisions.keys.toList()
+        val unsyncedIds = currentState.decisions.keys.flatMap { currentState.groupIds(it) }
         
         if (unsyncedIds.isEmpty()) {
             setShowResetConfirmation(false)
@@ -856,7 +890,9 @@ class SwipeViewModel(
                 val config = sessionRepository.sessionConfig.first() ?: return@launch
                 if (lastAssetIdFromHistory != null) {
                     // 1. LOGIQUE DE SESSION (Historique présent)
-                    swipeDecisionRepository.removeDecision(lastAssetIdFromHistory, config.userId)
+                    currentState.groupIds(lastAssetIdFromHistory).forEach {
+                        swipeDecisionRepository.removeDecision(it, config.userId)
+                    }
                     
                     val newDecisions = currentState.decisions.toMutableMap()
                     newDecisions.remove(lastAssetIdFromHistory)
@@ -886,7 +922,9 @@ class SwipeViewModel(
 
                     // On nettoie UNIQUEMENT l'actuel
                     if (currentAsset != null) {
-                        swipeDecisionRepository.removeDecision(currentAsset.id, config.userId)
+                        currentState.groupIds(currentAsset.id).forEach {
+                            swipeDecisionRepository.removeDecision(it, config.userId)
+                        }
                     }
                     
                     val newDecisions = currentState.decisions.toMutableMap()
@@ -937,7 +975,9 @@ class SwipeViewModel(
             try {
                 val config = sessionRepository.sessionConfig.first() ?: return@launch
                 // 1. Suppression base Room
-                swipeDecisionRepository.removeDecision(assetId, config.userId)
+                currentState.groupIds(assetId).forEach {
+                    swipeDecisionRepository.removeDecision(it, config.userId)
+                }
                 
                 // 2. Mise à jour UI
                 val newDecisions = currentState.decisions.toMutableMap()
@@ -966,11 +1006,25 @@ class SwipeViewModel(
         val decisions = currentState.decisions
         val assetSizes = currentState.assetSizes
         
-        val toDelete = decisions.filter { it.value == SwipeDecision.DELETE }.keys.toList()
-        val toArchive = decisions.filter { it.value == SwipeDecision.ARCHIVE }.keys.toList()
-        val toLock = decisions.filter { it.value == SwipeDecision.LOCK }.keys.toList()
-        val toKeep = decisions.filter { it.value == SwipeDecision.KEEP }.keys.toList()
-        val toSkip = decisions.filter { it.value == SwipeDecision.SKIP }.keys.toList()
+        // Each decision covers its card's companions too (RAW of a pair, rest of a stack).
+        fun idsWith(d: SwipeDecision) =
+            decisions.filter { it.value == d }.keys.flatMap { currentState.groupIds(it) }
+        val toDelete = idsWith(SwipeDecision.DELETE)
+        val toArchive = idsWith(SwipeDecision.ARCHIVE)
+        val toLock = idsWith(SwipeDecision.LOCK)
+        val toKeep = idsWith(SwipeDecision.KEEP)
+        val toSkip = idsWith(SwipeDecision.SKIP)
+        // RAW+JPEG pairs that stay in the library become Immich stacks, JPEG on top.
+        val stackDecisions = setOf(SwipeDecision.KEEP, SwipeDecision.ARCHIVE, SwipeDecision.SKIP)
+        val stacksToCreate = currentState.pendingStacks
+            .filter { decisions[it] in stackDecisions }
+            .map { currentState.groupIds(it) }
+        val sizeOf = { id: String ->
+            assetSizes[id]
+                ?: currentState.assets.find { it.id == id }?.exifInfo?.fileSizeInBytes
+                ?: currentState.companions.values.flatten().find { it.id == id }?.exifInfo?.fileSizeInBytes
+                ?: 0L
+        }
 
         viewModelScope.launch {
             AppLogger.i("Swipe", "Application des changements : DELETE(${toDelete.size}), ARCHIVE(${toArchive.size}), LOCK(${toLock.size}), KEEP(${toKeep.size}), SKIP(${toSkip.size})")
@@ -983,6 +1037,23 @@ class SwipeViewModel(
                     if (toDelete.isNotEmpty()) launch { assetRepository.deleteAssets(toDelete) }
                     if (toArchive.isNotEmpty()) launch { assetRepository.updateAssets(toArchive, visibility = "archive") }
                     if (toLock.isNotEmpty()) launch { assetRepository.updateAssets(toLock, visibility = "locked") }
+                }
+
+                // Stacking is a convenience: a failure (e.g. the API key lacks stack.create)
+                // is logged and does not fail the sync.
+                val stacked = mutableSetOf<String>()
+                stacksToCreate.forEach { ids ->
+                    try {
+                        assetRepository.createStack(ids)
+                        stacked.add(ids.first())
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        AppLogger.w("Swipe", "Could not create stack for ${ids.first()}: ${e.message}")
+                    }
+                }
+                if (stacked.isNotEmpty()) {
+                    _uiState.update { it.copy(pendingStacks = it.pendingStacks - stacked) }
+                    AppLogger.i("Swipe", "Created ${stacked.size} RAW+JPEG stacks")
                 }
 
                 // 2. Mise à jour de la base de données locale (On fait confiance au succès des appels API)
@@ -1023,7 +1094,7 @@ class SwipeViewModel(
                 swipeDecisionRepository.saveSyncHistory(
                     userId = config.userId,
                     deletedCount = toDelete.size,
-                    bytesSaved = toDelete.sumOf { assetSizes[it] ?: 0L },
+                    bytesSaved = toDelete.sumOf { sizeOf(it) },
                     keptCount = deltaKeep,
                     archivedCount = deltaArchive,
                     lockedCount = toLock.size,
@@ -1171,3 +1242,10 @@ class SwipeViewModel(
         }
     }
 }
+
+private data class LoadSnapshot(
+    val decisions: List<SwipeDecisionEntity>,
+    val assets: List<Asset>,
+    val isFetching: Boolean,
+    val stackIndex: StackIndex
+)

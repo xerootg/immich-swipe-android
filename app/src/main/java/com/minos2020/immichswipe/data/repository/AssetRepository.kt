@@ -5,6 +5,7 @@ import com.minos2020.immichswipe.core.SwipeSortOrder
 import com.minos2020.immichswipe.data.api.AssetOrder
 import com.minos2020.immichswipe.data.api.AssetEditAction
 import com.minos2020.immichswipe.data.api.AssetEditActionItem
+import com.minos2020.immichswipe.data.api.CreateStackRequest
 import com.minos2020.immichswipe.data.api.DeleteAssetsRequest
 import com.minos2020.immichswipe.data.api.EditAssetRequest
 import com.minos2020.immichswipe.data.api.ImmichApi
@@ -13,6 +14,7 @@ import com.minos2020.immichswipe.data.api.UpdateAssetsRequest
 import com.minos2020.immichswipe.data.local.dao.SwipeDecisionDao
 import com.minos2020.immichswipe.data.local.dao.AlbumAssetDao
 import com.minos2020.immichswipe.data.local.entity.AlbumAssetEntity
+import com.minos2020.immichswipe.domain.StackIndex
 import com.minos2020.immichswipe.domain.model.Album
 import com.minos2020.immichswipe.domain.model.Asset
 import kotlinx.coroutines.async
@@ -291,5 +293,23 @@ class AssetRepository(
             parameters = mapOf("angle" to rotation % 360)
         )
         api.editAsset(assetId, EditAssetRequest(edits = listOf(edit)))
+    }
+
+    /**
+     * Reads the user's existing Immich stacks so the swipe pile can show each one
+     * as a single card.
+     */
+    suspend fun getStackIndex(): StackIndex {
+        val stacks = api.getStacks()
+        return StackIndex(
+            stacks.associate { stack ->
+                stack.id to (listOf(stack.primaryAssetId) + stack.assets.map { it.id }).distinct()
+            }
+        )
+    }
+
+    /** Creates an Immich stack; [assetIds] first entry becomes the visible primary. */
+    suspend fun createStack(assetIds: List<String>) {
+        if (assetIds.size >= 2) api.createStack(CreateStackRequest(assetIds))
     }
 }
